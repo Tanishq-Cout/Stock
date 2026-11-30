@@ -44,37 +44,47 @@ No credentials are needed. yfinance is the default provider.
 
 ## Results
 
-Measured on 123 Nifty 500 symbols, daily bars, Feb 2017 – Nov 2026, 16 purged
-walk-forward folds, 240k labelled observations. Signals are the top 10 by score
-on each bar. Costs are the full Indian intraday schedule plus square-root
-slippage.
+Measured on 123 Nifty 500 symbols, daily bars. Training data spans Feb 2017 –
+Nov 2026; the walk-forward tests 35 purged folds covering **Feb 2018 – Sep 2026**,
+240k labelled observations. Signals are the top 10 by score on each bar. Costs
+are the full Indian intraday schedule plus square-root slippage.
 
-| Model | AUC | Precision@10 | Net Sharpe | Net return/trade | Folds net-positive |
+| Model | AUC | Folds AUC>0.5 | Net Sharpe | Net return/trade | Folds net-positive |
 | --- | --- | --- | --- | --- | --- |
-| Persistence baseline | 0.5216 | 0.00 | −0.84 | −0.28% | — |
-| Logistic baseline (5 features) | 0.5397 | 0.10 | −0.44 | −0.14% | — |
-| **LightGBM (66 features)** | **0.5376** | **0.40** | **+0.02** | **+0.007%** | **8 of 16** |
+| Persistence baseline | 0.5080 | 27 / 35 | −0.68 | −0.21% | — |
+| Logistic baseline (5 features) | 0.5363 | 27 / 35 | −0.72 | −0.22% | — |
+| **LightGBM (66 features)** | **0.5391** | **33 / 35** | **−0.12** | **−0.04%** | **16 / 35** |
 
-Base rate is 0.185. Read this honestly:
+Base rate is 0.185. The result in one sentence: **the model reliably knows
+something, and transaction costs reliably eat it.**
 
-- **There is a real but small edge.** Precision@10 of 0.40 against an 18.5% base
-  rate is genuine discrimination, and gross return on selected trades is +0.281%.
-- **Costs eat essentially all of it.** Round-trip cost on those same trades
-  averages 0.274%, leaving +0.007% per trade and a Sharpe of 0.02. That is
-  break-even, not an edge.
-- **LightGBM does not beat the logistic baseline on AUC** (0.5376 vs 0.5397). It
-  wins decisively on precision at the top of the ranking, which is what the
-  system actually uses, but the headline discrimination number is a wash.
-- **Fold stability is a coin flip.** 8 of 16 folds are net-positive. An edge that
-  appears in half the folds is not yet an edge.
+- **The discrimination is real and consistent.** LightGBM beats both baselines on
+  AUC, and clears 0.5 in 33 of 35 folds. That consistency across eight years and
+  several market regimes is the strongest evidence in the project that the
+  features carry genuine information.
+- **It is not enough to pay for itself.** Net Sharpe is −0.12 and the average
+  trade loses 0.04% after costs. Only 16 of 35 folds are net-positive.
+- **The gap between those two facts is the finding.** An AUC of 0.539 is a real
+  edge in a domain where 0.52 is interesting — it is simply smaller than the
+  ~0.27% it costs to act on it.
 
-The conclusion the evidence supports: on daily bars, with these features and this
-cost model, the strategy is approximately break-even after costs. The 5m and 15m
-timeframes are expected to be worse, because the cost per round trip is nearly
-fixed while the available move shrinks — they remain unvalidated pending longer
-intraday history.
+Per-fold returns track the market regime closely: consistently negative through
+2018–19, strongly positive through the 2020–21 recovery, and mixed since. A model
+whose profitability depends this much on regime is not yet a strategy.
+
+An earlier run over only the first 16 folds (Feb 2018 – Jan 2022) reported a
+positive Sharpe of +0.02. That window happened to end inside the favourable
+2020–21 stretch. The full-period number above supersedes it, and the discrepancy
+is itself a useful illustration of why fold count and test span belong in every
+reported result.
 
 This is reported as found. No parameter was tuned to improve it.
+
+**What would change the verdict.** Lower turnover (a longer holding horizon), a
+higher selection bar (top 3 rather than top 10), restricting to the most liquid
+names where costs are nearest the 0.13% floor, or an execution style that earns
+rather than pays the spread. Each is a legitimate next experiment; none has been
+run, and none is claimed.
 
 ## How leakage is prevented
 
@@ -145,7 +155,10 @@ validate a model across market regimes.
 
 - **Survivorship bias.** Index membership snapshots accumulate from first run;
   a backtest over a period with no snapshot uses the earliest held list and logs
-  a warning. Results above carry this bias.
+  a warning. The results above use today's constituent list over the full period
+  and therefore carry this bias, which flatters them.
+- **Universe size.** Results are on 123 symbols, not the full 500. Ingesting the
+  whole index would sharpen the cross-sectional ranking the strategy depends on.
 - **Price and volume only.** Blind to news, earnings and corporate events.
 - **Direction, not magnitude.** No position sizing, no portfolio construction.
 - **Backtest is an upper bound** on live performance, never an estimate of it.
