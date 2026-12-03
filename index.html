@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrhythmia Classifier Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* VOICE clinical work tool, calm and exact
+   IDEA a Holter review printout: ECG paper with the reader's labels written above each beat
+   PICTURE the live scrolling strip on red grid paper, every beat labelled by the network as it passes
+   COLOUR paper ground, ink trace, ECG-grid red; one sharp red for disagreements, blue for model confidence
+   TYPE Barlow Semi Condensed (instrument lettering) + Inter
+   LAYOUT title and patient picker on top, full-width strip, controls, then three panels; phone stacks all */
+:root{color-scheme:light dark;
+--bg:light-dark(#F5EFEA,#0B0E11);--paper:light-dark(#FFF9F5,#101418);--panel:light-dark(#FFFFFF,#151A1F);
+--ink:light-dark(#17181C,#E9EDF1);--muted:light-dark(#5D5F67,#9CA4AD);--line:light-dark(#E6D8D2,#283038);
+--gmin:light-dark(#F7DDD6,#22191A);--gmaj:light-dark(#EBB0A4,#4A2526);
+--alarm:light-dark(#C8102E,#FF5D70);--blue:light-dark(#1F4FD8,#86A6FF);--soft:light-dark(#EEF2FF,#1B2440)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig-n{font-family:'Barlow Semi Condensed',Inter,Arial,sans-serif}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{padding-bottom:12px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;font-weight:700;text-wrap:balance}
+.lede{margin:0;max-width:72ch;color:var(--muted)}
+.lede b{color:var(--ink);font-weight:600}
+.picks{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0;align-items:center}
+.pick{font:500 15px/1.2 Inter,Arial,sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-align:left}
+.pick small{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-top:2px}
+.pick:hover{border-color:var(--muted)}
+.pick[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.pick:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+select{font:16px Inter,Arial,sans-serif;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.monitor{background:var(--paper);border-block:1px solid var(--line);padding-block:14px 18px}
+.screen{position:relative;height:clamp(240px,34vw,340px)}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.status[hidden]{display:none}
+.status{position:absolute;inset:0;display:grid;place-items:center;font-weight:500;color:var(--muted);pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:12px}
+.btn{font:600 16px Inter,Arial,sans-serif;min-height:44px;min-width:44px;padding:0 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:500 15px Inter,Arial,sans-serif;min-height:44px;min-width:48px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.seek{flex:1 1 220px;display:flex;gap:10px;align-items:center}
+.seek input{flex:1;accent-color:var(--alarm);height:44px}
+.time{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted);font-size:15px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--muted)}
+.chip{display:inline-block;font:600 13px/1 Inter,Arial,sans-serif;padding:4px 7px;border-radius:5px;border:1.5px solid var(--ink);color:var(--ink);vertical-align:1px}
+.chip.no{background:var(--alarm);border-color:var(--alarm);color:#fff}
+.panels{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.9fr);gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h2{font-size:24px;line-height:1.1;margin:0 0 10px;font-weight:600}
+.fig{position:relative;height:150px;margin:0 0 12px;background:var(--paper);border-radius:8px;border:1px solid var(--line)}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.note{font-size:13px;color:var(--muted);margin:6px 0 0}
+.probs{display:grid;gap:6px}
+.pr{display:grid;grid-template-columns:8.2em minmax(0,1fr) 3.6em;gap:10px;align-items:center;font-size:14px}
+.pr .tr{height:14px;background:var(--soft);border-radius:7px;overflow:hidden}
+.pr .fl{height:100%;background:var(--blue);border-radius:7px;transition:width .35s}
+.pr .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr.top .nm{font-weight:600}
+.tag{font-size:11px;font-weight:600;color:var(--alarm);margin-left:4px}
+.rr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.rr div{border-top:1px solid var(--line);padding-top:6px;font-size:13px;color:var(--muted)}
+.rr b{display:block;font:600 20px 'Barlow Semi Condensed',Inter,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.big{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:10px}
+.fig-n{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.big p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--muted)}
+td.d{font-weight:600}
+td.off{color:var(--alarm);font-weight:600}
+.about dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 12px;margin:0;font-size:14px}
+.about dt{color:var(--muted)}
+.about dd{margin:0}
+.about .say{margin:12px 0 0;font-size:15px}
+.how{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.how h2{font-size:28px;line-height:1.1;margin:0 0 10px}
+.how ol{margin:0;padding-left:1.2em}
+.how li{margin-bottom:6px}
+.how p{margin:0 0 10px}
+footer{color:var(--muted);font-size:14px}
+@media(max-width:980px){.panels{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.about{grid-column:1/-1}}
+@media(max-width:640px){.panels,.how{grid-template-columns:minmax(0,1fr)}.pick small{display:none}.legend{display:none}}
+@media(prefers-reduced-motion:reduce){.pr .fl{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Arrhythmia Classifier: live on unseen patients</h1>
+  <p class="lede">Real MIT-BIH recordings, classified beat by beat in your browser by the trained <b>CNN-BiLSTM-attention network</b>. Each patient is read by the cross-validation model that <b>never saw them in training</b>, and every label is checked against the cardiologists’ annotation.</p>
+  <div class="picks" id="picks" role="group" aria-label="Choose a patient"></div>
+</div></header>
+
+<section class="band monitor" aria-label="ECG monitor"><div class="wrap">
+  <div class="screen"><canvas id="strip" aria-label="Scrolling ECG with the model’s label above each beat and the cardiologists’ label below"></canvas><div class="status" id="status">Loading…</div></div>
+  <div class="bar">
+    <button class="btn" id="play" type="button">Pause</button>
+    <div class="seg" role="group" aria-label="Playback speed" id="speed"></div>
+    <div class="seek"><input type="range" id="seek" min="0" max="180" step="0.1" value="0" aria-label="Position in recording"><span class="time" id="time">0:00 / 3:00</span></div>
+    <span class="time" id="prog" aria-live="polite"></span>
+    <button class="btn ghost" id="jump" type="button">Classify to end</button>
+  </div>
+  <div class="legend" style="margin-top:8px"><span><span class="chip">PVC</span> model agrees with the cardiologists</span><span><span class="chip no">PVC</span> model disagrees (their label is printed under the beat)</span><span>Grid: 0.2 s × 0.5 mV</span></div>
+</div></section>
+
+<section class="band"><div class="wrap panels">
+  <div class="card">
+    <h2 id="bt">Latest beat</h2>
+    <div class="fig"><svg id="beatfig" aria-label="The 160-sample beat the network sees, shaded by its attention"></svg></div>
+    <div class="probs" id="probs"></div>
+    <div class="rr" id="rr"></div>
+    <p class="note">Shading behind the trace shows where the network’s attention pooling looked.</p>
+  </div>
+  <div class="card">
+    <h2>This patient so far</h2>
+    <div class="big"><div><div class="fig-n" id="agree">–</div><p>agreement with cardiologists</p></div><div><div class="fig-n" id="count">0</div><p>beats read</p></div></div>
+    <div class="scroll"><table id="cm" aria-label="Cardiologist label by model label"></table></div>
+    <p class="note">Rows: cardiologists. Columns: model. Fusion and other rare beats are shown but not scored.</p>
+  </div>
+  <div class="card about" id="about"><h2>About this patient</h2></div>
+</div></section>
+
+<section class="band"><div class="wrap how">
+  <div>
+    <h2>What runs live</h2>
+    <ol>
+      <li>Each beat is cut 0.89 s around its annotated R peak from the band-passed signal (0.5–40 Hz, applied once to the whole recording).</li>
+      <li>It is downsampled 360 → 180 Hz to 160 samples and z-scored.</li>
+      <li>Five RR-interval features describe its timing: previous and next interval, and how early it is.</li>
+      <li>The network runs: 3 convolution blocks, 2 bidirectional LSTM layers, 8-head self-attention, attention pooling, fused with the RR branch. 1.24 M weights, in a background thread.</li>
+    </ol>
+  </div>
+  <div>
+    <h2>Why it fails where it does</h2>
+    <p>This is Protocol B from the project: subject-grouped 5-fold cross-validation. Over all 47 patients the network reaches 78.9% accuracy and 0.518 macro-F1, against 99.4% when patients are mixed across training and test.</p>
+    <p>Left bundle branch block comes from only four patients. Hold one out and the network has never seen that heart’s wide beats, so it calls them PVCs. Try record 109.</p>
+    <p class="note">The browser network was checked against PyTorch: 400 of 400 beats got the same label, with probabilities within 0.003 (weights stored at half precision).</p>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">Tanishq Sharma · 1024030570 · Department of Computer Science and Engineering, Thapar Institute of Engineering &amp; Technology, Patiala. Data: MIT-BIH Arrhythmia Database (Moody &amp; Mark, PhysioNet).</div></footer>
+
+<script src="model.js"></script>
+<script>
+{
+const NAMES = ['Normal', 'LBBB', 'RBBB', 'APB', 'PVC', 'Paced'];
+const SYM = 'NLRAV/';
+const OTHER = { F: 'Fusion', f: 'Fusion (paced)', Q: 'Unclassifiable', j: 'Junctional escape', J: 'Junctional premature', a: 'Aberrant atrial', e: 'Atrial escape', E: 'Ventricular escape', S: 'Supraventricular', n: 'Supraventricular escape', r: 'R-on-T', B: 'Bundle branch', '?': 'Unknown' };
+const PRESETS = [
+  ['100', 'Healthy rhythm', 'Almost all normal beats'],
+  ['119', 'Ventricular bigeminy', 'A PVC after every normal beat'],
+  ['209', 'Atrial premature beats', 'Early, but normal-looking'],
+  ['232', 'RBBB with atrial ectopy', 'Wide beats and early beats'],
+  ['107', 'Paced rhythm', 'A pacemaker drives the heart'],
+  ['207', 'Three beat types', 'LBBB, RBBB and PVCs'],
+  ['109', 'LBBB: the blind spot', 'Watch the model miss it']
+];
+const VIS = 5, FS = 360, HALF = 160, LAG = (HALF + 2) / FS;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let man = null, cur = null, now = VIS, speed = 1, playing = !reduce, job = 0, lastShown = -1;
+const modelCache = new Map();
+let worker = null;
+
+// ---------- colours for the canvas, resolved from CSS ----------
+let C = {};
+function readColours() {
+  const p = document.createElement('i'); document.body.appendChild(p);
+  for (const k of ['paper', 'ink', 'muted', 'gmin', 'gmaj', 'alarm', 'blue', 'line']) { p.style.color = `var(--${k})`; C[k] = getComputedStyle(p).color; }
+  p.remove();
+}
+
+// ---------- UI scaffolding ----------
+$('picks').innerHTML = PRESETS.map(([r, t, s]) => `<button class="pick" type="button" data-rec="${r}" aria-pressed="false">${esc(t)} · ${r}<small>${esc(s)}</small></button>`).join('') +
+  `<label class="pick" style="display:flex;gap:8px;align-items:center;cursor:default">All 48 records <select id="all" aria-label="Any record"></select></label>`;
+$('speed').innerHTML = [1, 2, 4, 8].map(v => `<button type="button" data-s="${v}" aria-pressed="${v === 1}">${v}×</button>`).join('');
+
+// Opened from disk (file://)? Browsers block fetch() there, so data is read from small .js wrappers instead.
+const LOCAL = location.protocol === 'file:';
+window.__F = window.__F || {};
+function loadScript(src) {
+  return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('missing ' + src)); document.head.appendChild(el); });
+}
+async function getText(path) {
+  if (LOCAL) {
+    if (!(path in window.__F)) await loadScript('js/' + path.replace(/\//g, '_') + '.js');
+    return window.__F[path];
+  }
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(path + ': ' + r.status);
+  return r.text();
+}
+let workerURL = 'worker.js';
+async function prepareWorker() {
+  if (!LOCAL) return;
+  const [m, w] = await Promise.all([getText('model.js'), getText('worker.js')]);
+  workerURL = URL.createObjectURL(new Blob([m, '\n', w.replace(/^importScripts\([^)]*\);?/, '')], { type: 'text/javascript' }));
+}
+
+async function fetchProgress(url, label) {
+  if (LOCAL) { $('status').textContent = label + ' …'; return b64(await getText(url)); }
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    parts.push(value); got += value.length;
+    $('status').textContent = `${label} ${(got / 1e6).toFixed(1)}${total ? ' / ' + (total / 1e6).toFixed(1) : ''} MB`;
+  }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return b64(new TextDecoder().decode(out));
+}
+
+function b64(text) {
+  const bin = atob(text.trim()), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+function newWorker() {
+  if (worker) worker.terminate();
+  worker = new Worker(workerURL);
+  worker.onmessage = e => {
+    const m = e.data;
+    if (!cur || m.job !== job) return;
+    if (m.type === 'ready') runBeats();
+    else if (m.type === 'beat') { const b = cur.beats[m.i]; b.probs = m.probs; b.att = m.attention; b.input = m.input; b.pred = m.probs.indexOf(Math.max(...m.probs)); }
+    else if (m.type === 'done') cur.doneMs = m.ms;
+  };
+  worker.onerror = e => { $('status').textContent = 'The model could not start in this browser.'; };
+}
+
+async function load(rec) {
+  job++; const my = job;
+  document.querySelectorAll('.pick[data-rec]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rec === rec));
+  $('all').value = rec;
+  const meta = man.records.find(r => r.rec === rec);
+  $('status').hidden = false; $('status').textContent = 'Loading recording…';
+  try {
+    const [info, sigBuf] = await Promise.all([getText(`records/${rec}.json`).then(t => JSON.parse(t)), getText(`records/${rec}.sig.txt`).then(b64)]);
+    let wbuf = modelCache.get(meta.fold);
+    if (!wbuf) { wbuf = await fetchProgress(man.models[meta.fold].file, `Loading model ${meta.fold + 1} of 5:`); modelCache.set(meta.fold, wbuf); }
+    if (my !== job) return;
+    const q = new Int16Array(sigBuf), sig = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i++) sig[i] = q[i] * info.scale;
+    const rr = ECGNet.rrFeatures(info.pos, FS), beats = [];
+    info.pos.forEach((p, k) => {
+      const s = p - info.start;
+      if (s - HALF >= 0 && s + HALF <= info.n) beats.push({ i: beats.length, t: s / FS, sym: info.sym[k], cls: SYM.indexOf(info.sym[k]), rr: rr[k], s });
+    });
+    cur = { rec, info, meta, sig, beats, dur: info.n / FS };
+    now = Math.min(VIS, cur.dur); lastShown = -1;
+    $('seek').max = cur.dur.toFixed(1);
+    renderAbout(); clearPanels();
+    newWorker();
+    worker.postMessage({ type: 'load', job, buffer: wbuf.slice(0), spec: man.models[meta.fold] });
+    $('status').hidden = true;
+    try { localStorage.setItem('ecg-demo-rec', rec); } catch (e) {}
+  } catch (err) { $('status').textContent = 'Could not load this recording. Try another.'; }
+}
+
+function runBeats() {
+  const beats = cur.beats.map(b => ({ i: b.i, rr: b.rr, raw: cur.sig.slice(b.s - HALF, b.s + HALF) }));
+  worker.postMessage({ type: 'run', job, beats, rows: man.resample });
+}
+
+// ---------- drawing the strip ----------
+const cv = $('strip'), ctx = cv.getContext('2d');
+function draw() {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = C.paper; ctx.fillRect(0, 0, W, H);
+  const pps = W / VIS, top = 44, bot = H - 30, ppm = (bot - top) / 3.2, y0 = top + (bot - top) * 0.62;
+  const t0 = now - VIS, X = t => W - (now - t) * pps;
+  // grid
+  const grid = (step, col, lw) => {
+    if (step * pps < 4) return;
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+    for (let t = Math.ceil(t0 / step) * step; t <= now; t += step) { const x = Math.round(X(t)) + .5; ctx.moveTo(x, top - 8); ctx.lineTo(x, bot + 4); }
+    const mvStep = step === 0.04 ? 0.1 : 0.5;
+    for (let mv = -1.5; mv <= 1.8; mv += mvStep) { const y = Math.round(y0 - mv * ppm) + .5; if (y < top - 8 || y > bot + 4) continue; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  };
+  grid(0.04, C.gmin, 1); grid(0.2, C.gmaj, 1);
+  if (!cur) return;
+  // trace
+  const i0 = Math.max(0, Math.floor(t0 * FS)), i1 = Math.min(cur.sig.length - 1, Math.floor(now * FS));
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.beginPath();
+  for (let i = i0; i <= i1; i++) { const x = X(i / FS), y = Math.max(top - 10, Math.min(bot + 6, y0 - cur.sig[i] * ppm)); i === i0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+  ctx.stroke();
+  // labels
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const small = W < 560;
+  for (const b of cur.beats) {
+    if (b.t < t0 - 0.2 || b.t > now) continue;
+    const x = X(b.t), ready = b.probs && b.t + LAG <= now;
+    ctx.font = `500 ${small ? 11 : 12}px Inter, Arial, sans-serif`; ctx.fillStyle = C.muted;
+    ctx.fillText(b.cls >= 0 ? short(b.cls, small) : b.sym, x, H - 12);
+    if (!ready) { ctx.fillStyle = C.muted; ctx.beginPath(); ctx.arc(x, 22, 3, 0, 7); ctx.fill(); continue; }
+    const txt = short(b.pred, small), agree = b.cls === b.pred;
+    ctx.font = `600 ${small ? 12 : 13}px Inter, Arial, sans-serif`;
+    const w = ctx.measureText(txt).width + 12, h = 22;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, 11, w, h, 5);
+    if (b.cls >= 0 && !agree) { ctx.fillStyle = C.alarm; ctx.fill(); ctx.fillStyle = '#fff'; }
+    else { ctx.fillStyle = C.paper; ctx.fill(); ctx.strokeStyle = b.cls >= 0 ? C.ink : C.muted; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = b.cls >= 0 ? C.ink : C.muted; }
+    ctx.fillText(txt, x, 22);
+  }
+  ctx.textAlign = 'left'; ctx.font = '500 12px Inter, Arial, sans-serif';
+  for (const [t, y] of [['model', 22], ['cardiologists', H - 12]]) {
+    const w = ctx.measureText(t).width + 12;
+    ctx.fillStyle = C.paper; ctx.globalAlpha = 0.92; ctx.fillRect(0, y - 11, w, 22); ctx.globalAlpha = 1;
+    ctx.fillStyle = C.muted; ctx.fillText(t, 6, y);
+  }
+}
+const short = (c, s) => s ? 'NLRAV/'[c].replace('/', 'P') : ['N', 'LBBB', 'RBBB', 'APB', 'PVC', 'Paced'][c];
+
+// ---------- panels ----------
+function clearPanels() {
+  $('probs').innerHTML = NAMES.map(n => `<div class="pr"><span class="nm">${n}</span><span class="tr"><span class="fl" style="width:0"></span></span><span class="v">–</span></div>`).join('');
+  $('rr').innerHTML = ''; $('beatfig').innerHTML = ''; $('bt').textContent = 'Latest beat';
+  stats();
+}
+function showBeat(b) {
+  $('bt').textContent = `Beat at ${fmt(b.t)} · cardiologists: ${b.cls >= 0 ? NAMES[b.cls] : (OTHER[b.sym] || b.sym)}`;
+  const top = b.pred;
+  $('probs').innerHTML = b.probs.map((p, k) => `<div class="pr${k === top ? ' top' : ''}"><span class="nm">${NAMES[k]}${k === b.cls ? '<span class="tag">✓ true</span>' : ''}</span><span class="tr"><span class="fl" style="width:${(p * 100).toFixed(1)}%"></span></span><span class="v">${(p * 100).toFixed(1)}%</span></div>`).join('');
+  const [pre, post, prem] = b.rr;
+  $('rr').innerHTML = `<div><b>${Math.round(pre * 1000)} ms</b>previous RR</div><div><b>${Math.round(post * 1000)} ms</b>next RR</div><div><b>${prem.toFixed(2)}×</b>vs local rhythm</div>`;
+  drawBeat(b);
+}
+function drawBeat(b) {
+  const s = $('beatfig'), W = s.clientWidth, H = s.clientHeight;
+  if (!b || !W) return;
+  const amax = Math.max(...b.att), mn = Math.min(...b.input), mx = Math.max(...b.input), pad = 12;
+  const x = i => pad + i * (W - 2 * pad) / 159, y = v => H - pad - (v - mn) / (mx - mn || 1) * (H - 2 * pad);
+  const bars = b.att.map((a, k) => `<rect x="${x(k * 8).toFixed(1)}" y="0" width="${((W - 2 * pad) / 20).toFixed(1)}" height="${H}" fill="var(--blue)" opacity="${(0.28 * a / amax).toFixed(3)}"/>`).join('');
+  const d = b.input.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  s.innerHTML = `${bars}<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+}
+function stats() {
+  const done = cur ? cur.beats.filter(b => b.probs && b.t + LAG <= now) : [];
+  const scored = done.filter(b => b.cls >= 0), ok = scored.filter(b => b.cls === b.pred).length;
+  $('count').textContent = done.length;
+  $('agree').textContent = scored.length ? `${(100 * ok / scored.length).toFixed(1)}%` : '–';
+  const rows = [...NAMES.map((n, k) => ({ n, f: b => b.cls === k, k })), { n: 'Other', f: b => b.cls < 0, k: -1 }];
+  const M = rows.map(r => NAMES.map((_, j) => done.filter(b => r.f(b) && b.pred === j).length));
+  const show = rows.map((r, i) => M[i].some(v => v)).map((v, i) => v || (cur && cur.beats.some(rows[i].f)));
+  const head = `<tr><th scope="col">Cardiologists</th>${NAMES.map(n => `<th scope="col">${n}</th>`).join('')}</tr>`;
+  const body = rows.map((r, i) => show[i] ? `<tr><th scope="row" style="text-align:left">${r.n}</th>${M[i].map((v, j) => `<td class="${v ? (j === r.k ? 'd' : (r.k >= 0 ? 'off' : '')) : ''}">${v || '·'}</td>`).join('')}</tr>` : '').join('');
+  $('cm').innerHTML = head + body;
+}
+function renderAbout() {
+  const m = cur.meta, info = cur.info, preset = PRESETS.find(p => p[0] === cur.rec);
+  const counts = Object.entries(m.counts).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${n} ${SYM.includes(s) ? NAMES[SYM.indexOf(s)] : (OTHER[s] || s)}`).join(', ');
+  const others = man.models[m.fold].test_records.length;
+  $('about').innerHTML = `<h2>Record ${esc(cur.rec)}${preset ? ': ' + esc(preset[1]) : ''}</h2>
+  <dl><dt>Excerpt</dt><dd>${fmt(info.start / FS)}–${fmt(info.start / FS + cur.dur)} of 30 min, lead ${esc(info.lead)}</dd>
+  <dt>Beats here</dt><dd>${esc(counts)}</dd>
+  <dt>Model</dt><dd>Fold ${m.fold + 1} of 5, trained on ${48 - others} other records</dd>
+  <dt>Whole record</dt><dd>${(m.full_acc * 100).toFixed(1)}% of ${m.full_beats.toLocaleString('en')} beats right in the notebook</dd></dl>
+  <p class="say">This patient’s ${others} fold-mates were held out with them. None of their beats were used to train the network you are watching.</p>`;
+}
+
+// ---------- loop ----------
+let last = performance.now();
+function tick(ts) {
+  const dt = Math.min(0.1, (ts - last) / 1000); last = ts;
+  if (cur && playing) { now = Math.min(cur.dur, now + dt * speed); if (now >= cur.dur) setPlaying(false); }
+  if (cur) {
+    let latest = -1;
+    for (const b of cur.beats) { if (b.t + LAG > now) break; if (b.probs) latest = b.i; }
+    if (latest !== lastShown) { lastShown = latest; if (latest >= 0) showBeat(cur.beats[latest]); stats(); }
+    const nd = cur.beats.filter(b => b.probs).length;
+    $('prog').textContent = nd < cur.beats.length ? `Network reading ${nd} of ${cur.beats.length} beats` : `Network read all ${cur.beats.length} beats`;
+    $('seek').value = now.toFixed(1); $('time').textContent = `${fmt(now)} / ${fmt(cur.dur)}`;
+  }
+  draw();
+  requestAnimationFrame(tick);
+}
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : (cur && now >= cur.dur ? 'Replay' : 'Play'); }
+
+// ---------- events ----------
+$('picks').addEventListener('click', e => { const b = e.target.closest('.pick[data-rec]'); if (b) { load(b.dataset.rec); setPlaying(!reduce); } });
+$('play').addEventListener('click', () => { if (cur && now >= cur.dur) now = Math.min(VIS, cur.dur); setPlaying(!playing); });
+$('speed').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; speed = +b.dataset.s; $('speed').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+$('seek').addEventListener('input', e => { if (!cur) return; now = Math.max(Math.min(VIS, cur.dur), +e.target.value); });
+$('jump').addEventListener('click', () => { if (cur) { now = cur.dur; setPlaying(false); } });
+document.addEventListener('keydown', e => { if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $('play').click(); } });
+const themeObs = new MutationObserver(() => { readColours(); if (lastShown >= 0) drawBeat(cur.beats[lastShown]); });
+themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColours);
+const figObs = new ResizeObserver(() => { if (cur && lastShown >= 0) drawBeat(cur.beats[lastShown]); });
+figObs.observe($('beatfig'));
+
+// ---------- start ----------
+readColours();
+requestAnimationFrame(tick);
+prepareWorker().then(() => getText('manifest.json')).then(t => JSON.parse(t)).then(m => {
+  man = m;
+  $('all').innerHTML = m.records.map(r => `<option value="${esc(r.rec)}">${esc(r.rec)}</option>`).join('');
+  $('all').addEventListener('change', e => { load(e.target.value); setPlaying(!reduce); });
+  let start = '119'; try { const s = localStorage.getItem('ecg-demo-rec'); if (s && m.records.some(r => r.rec === s)) start = s; } catch (e) {}
+  load(start); setPlaying(!reduce);
+}).catch(err => { $('status').textContent = 'Could not load the demo data (' + (err && err.message || err) + '). If you opened index.html from a folder, use the offline package or run: python -m http.server'; });
+}
+</script>
+</body>
+</html>
